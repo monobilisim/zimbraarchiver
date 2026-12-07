@@ -27,12 +27,15 @@
 
 ## How it works
 
-1. Connects to the given IMAP server (TLS first, falling back to `STARTTLS`).
+1. Connects to the given IMAP server (TLS first, falling back to `STARTTLS`; it refuses to continue without encryption).
 2. Authenticates as the target user via SASL `PLAIN` impersonation, using an admin account's credentials.
-3. Selects the target folder (`INBOX` by default) and searches for all messages dated before January 1st of the current year.
-4. Fetches each message's internal date to determine which year it belongs to.
-5. Creates a folder per year (if it doesn't already exist), copies the matching messages into it, and flags the originals as deleted.
-6. Expunges the mailbox to permanently remove the now-flagged messages from the source folder.
+3. Checks that the server supports `UIDPLUS` (needed for `UID EXPUNGE`) and refuses to run otherwise.
+4. Selects the target folder (`INBOX` by default) and searches for all messages dated before January 1st of the current year, skipping messages already flagged as deleted.
+5. Fetches each message's internal date to determine which year it belongs to.
+6. For each year, makes sure a folder named after it exists (creating it if needed) and subscribes to it so that mail clients show it. If the folder cannot be created or used, the tool stops before touching any message for that year.
+7. In batches, copies the messages into the year folder, flags the originals as deleted and removes exactly those messages with `UID EXPUNGE`. Other messages in the source folder, including ones the user had already flagged as deleted, are left untouched.
+
+Run with `-dry-run` first to see how many messages would be moved to each year without changing anything.
 
 ---
 
@@ -55,8 +58,11 @@ Build or download the `zimbraArchiver` binary, then run it with the required fla
 | `-inbox`    | `INBOX` | Name of the folder to archive messages from                   |
 | `-batch`    | `500`   | Number of messages to fetch/copy per batch                    |
 | `-limit`    | `0`     | Limit the number of messages processed (`0` = no limit)       |
+| `-dry-run`  | `false` | Only report what would be archived; change nothing            |
 
 > **Note:** the tool connects with certificate verification disabled (`InsecureSkipVerify`), which is convenient for internal Zimbra servers using self-signed certificates. Make sure you trust the network path to the server before running it.
+
+> The tool never sends credentials over an unencrypted connection: if the TLS connection fails and the server does not offer `STARTTLS`, it stops with an error. Use the TLS port (usually `993`), or a plain port (usually `143`) on a server that supports `STARTTLS`.
 
 ---
 
